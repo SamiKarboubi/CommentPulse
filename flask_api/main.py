@@ -51,7 +51,9 @@ def preprocess_comment(comment):
 
 def load_model_and_vectorizer(model_name,model_version,vectorizer_path):
 
-    mlflow.set_tracking_uri('http://ec2-15-188-10-108.eu-west-3.compute.amazonaws.com:5000/')
+    mlflow_uri = os.getenv("MLFLOW_URI")
+
+    mlflow.set_tracking_uri(mlflow_uri)
     
     model_uri = f"models:/{model_name}/{model_version}"
 
@@ -63,7 +65,8 @@ def load_model_and_vectorizer(model_name,model_version,vectorizer_path):
     return model,vectorizer
 
 
-model, vectorizer = load_model_and_vectorizer('youtube_comments_model','1','../tfidf_vectorizer.pkl')
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+model, vectorizer = load_model_and_vectorizer('youtube_comments_model', '1', os.path.join(BASE_DIR, 'tfidf_vectorizer.pkl'))
 
 @app.route('/')
 def home():

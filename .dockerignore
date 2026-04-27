@@ -1,0 +1,7 @@
+notebooks/
+data/
+.dvc/
+yt-chrome-plugin-frontend/
+*.log
+lgbm_model.pkl
+.env
