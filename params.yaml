@@ -1,9 +1,16 @@
 data_ingestion:
+  source_url: https://raw.githubusercontent.com/Himanshu-1703/reddit-sentiment-analysis/refs/heads/main/data/reddit.csv
   test_size: 0.20
+  random_state: 42
 
 model_building:
-  ngram_range: [1,3]
+  ngram_range: [1, 3]
   max_features: 1000
   learning_rate: 0.9
   max_depth: 20
   n_estimators: 367
+
+mlflow:
+  experiment_name: dvc-pipeline-runs
+  registered_model_name: youtube_comments_model
+  alias: staging

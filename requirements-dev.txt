@@ -1,0 +1,10 @@
+-r requirements.txt
+
+# Training pipeline and experiment tracking
+dvc[s3]==3.67.1
+mlflow==3.11.1
+seaborn==0.13.2
+
+# Quality
+pytest==9.2.0
+ruff==0.17.6

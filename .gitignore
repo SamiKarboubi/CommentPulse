@@ -1,11 +1,35 @@
+# Data and model artifacts (managed by DVC)
 /data
-
-*.log
-
 *.pkl
-
 !tfidf_vectorizer.pkl
-
 /experiment_info.json
 
+# Secrets
 .env
+.env.*
+!.env.example
+
+# Logs
+*.log
+/logs
+
+# MLflow local store
+/mlruns
+/mlartifacts
+/mlflow.db
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

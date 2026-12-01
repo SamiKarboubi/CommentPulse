@@ -1,23 +1,23 @@
 {
-    "manifest_version": 3,
-    "name": "Youtube Sentiment Insights",
-    "version": "1.0",
-    "description": "Analyzes YouTube video comments for sentiment.",
-    "icons": {
-        "16": "icons/icon16.png",
-        "48": "icons/icon48.png",
-        "128": "icons/icon128.png"
-    },
-    "action":{
-        "default_popup":"popup.html",
-        "default_icon": "icons/icon128.png",
-        "default_title": "YouTube Sentiment"
-    },
-    "permissions": [
-        "activeTab",
-        "scripting",
-        "tabs",
-        "http://localhost/*",
-        "https://www.googleapis.com/*"
-    ]
+  "manifest_version": 3,
+  "name": "CommentPulse",
+  "version": "2.0.0",
+  "description": "Take the pulse of any YouTube comment section: sentiment, trends and keywords in one click.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_icon": "icons/icon128.png",
+    "default_title": "CommentPulse"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": false
+  },
+  "permissions": ["activeTab", "storage"],
+  "host_permissions": ["http://localhost/*", "http://127.0.0.1/*"],
+  "optional_host_permissions": ["https://*/*", "http://*/*"]
 }

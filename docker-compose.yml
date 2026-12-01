@@ -1,0 +1,16 @@
+services:
+  api:
+    build: .
+    image: commentpulse-api:local
+    container_name: commentpulse-api
+    env_file: .env
+    ports:
+      - "127.0.0.1:5000:5000"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped

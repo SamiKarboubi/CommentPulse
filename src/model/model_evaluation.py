@@ -1,202 +1,129 @@
-import numpy as np
-import pandas as pd
-import pickle
-import logging
-import yaml
-import mlflow
-import mlflow.sklearn
-from sklearn.metrics import classification_report, confusion_matrix
-from sklearn.feature_extraction.text import TfidfVectorizer
-import os
-import matplotlib.pyplot as plt
-import seaborn as sns
+"""Stage 4: evaluate the model on the test set and log the run to MLflow.
+
+The tracking server is read from the MLFLOW_TRACKING_URI environment variable.
+Without it, MLflow logs to a local store, so the pipeline also runs offline.
+"""
+
+from __future__ import annotations
+
 import json
-from mlflow.models import infer_signature
+import os
+import pickle
+import sys
 
-# logging configuration
-logger = logging.getLogger('model_evaluation')
-logger.setLevel('DEBUG')
+import matplotlib
 
-console_handler = logging.StreamHandler()
-console_handler.setLevel('DEBUG')
+matplotlib.use("Agg")
 
-file_handler = logging.FileHandler('model_evaluation_errors.log')
-file_handler.setLevel('ERROR')
+import matplotlib.pyplot as plt  # noqa: E402
+import mlflow  # noqa: E402
+import mlflow.sklearn  # noqa: E402
+import pandas as pd  # noqa: E402
+import seaborn as sns  # noqa: E402
+from mlflow.models import infer_signature  # noqa: E402
+from sklearn.metrics import accuracy_score, classification_report, confusion_matrix  # noqa: E402
 
-formatter = logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(message)s')
-console_handler.setFormatter(formatter)
-file_handler.setFormatter(formatter)
+from src.utils.common import ROOT_DIR, get_logger, load_params  # noqa: E402
 
-logger.addHandler(console_handler)
-logger.addHandler(file_handler)
+logger = get_logger("model_evaluation")
 
+TEST_PATH = ROOT_DIR / "data" / "interim" / "test_processed.csv"
+MODEL_PATH = ROOT_DIR / "lgbm_model.pkl"
+VECTORIZER_PATH = ROOT_DIR / "tfidf_vectorizer.pkl"
+REPORTS_DIR = ROOT_DIR / "reports"
+METRICS_PATH = REPORTS_DIR / "metrics.json"
+CONFUSION_MATRIX_PATH = REPORTS_DIR / "confusion_matrix.png"
+EXPERIMENT_INFO_PATH = ROOT_DIR / "experiment_info.json"
 
-def load_data(file_path: str) -> pd.DataFrame:
-    """Load data from a CSV file."""
-    try:
-        df = pd.read_csv(file_path)
-        df.fillna('', inplace=True)  # Fill any NaN values
-        logger.debug('Data loaded and NaNs filled from %s', file_path)
-        return df
-    except Exception as e:
-        logger.error('Error loading data from %s: %s', file_path, e)
-        raise
-
-
-def load_model(model_path: str):
-    """Load the trained model."""
-    try:
-        with open(model_path, 'rb') as file:
-            model = pickle.load(file)
-        logger.debug('Model loaded from %s', model_path)
-        return model
-    except Exception as e:
-        logger.error('Error loading model from %s: %s', model_path, e)
-        raise
+LABELS = [-1, 0, 1]
+LABEL_NAMES = ["negative", "neutral", "positive"]
 
 
-def load_vectorizer(vectorizer_path: str) -> TfidfVectorizer:
-    """Load the saved TF-IDF vectorizer."""
-    try:
-        with open(vectorizer_path, 'rb') as file:
-            vectorizer = pickle.load(file)
-        logger.debug('TF-IDF vectorizer loaded from %s', vectorizer_path)
-        return vectorizer
-    except Exception as e:
-        logger.error('Error loading vectorizer from %s: %s', vectorizer_path, e)
-        raise
+def load_pickle(path):
+    with open(path, "rb") as file:
+        return pickle.load(file)
 
 
-def load_params(params_path: str) -> dict:
-    """Load parameters from a YAML file."""
-    try:
-        with open(params_path, 'r') as file:
-            params = yaml.safe_load(file)
-        logger.debug('Parameters loaded from %s', params_path)
-        return params
-    except Exception as e:
-        logger.error('Error loading parameters from %s: %s', params_path, e)
-        raise
+def compute_metrics(y_true, y_pred) -> dict:
+    report = classification_report(
+        y_true, y_pred, labels=LABELS, target_names=LABEL_NAMES, output_dict=True, zero_division=0
+    )
+    metrics = {
+        "accuracy": accuracy_score(y_true, y_pred),
+        "macro_f1": report["macro avg"]["f1-score"],
+        "weighted_f1": report["weighted avg"]["f1-score"],
+    }
+    for name in LABEL_NAMES:
+        for metric in ("precision", "recall", "f1-score"):
+            metrics[f"{name}_{metric.replace('-score', '')}"] = report[name][metric]
+    return metrics
 
 
-def evaluate_model(model, X_test: np.ndarray, y_test: np.ndarray):
-    """Evaluate the model and log classification metrics and confusion matrix."""
-    try:
-        # Predict and calculate classification metrics
-        y_pred = model.predict(X_test)
-        report = classification_report(y_test, y_pred, output_dict=True)
-        cm = confusion_matrix(y_test, y_pred)
-        
-        logger.debug('Model evaluation completed')
-
-        return report, cm
-    except Exception as e:
-        logger.error('Error during model evaluation: %s', e)
-        raise
-
-
-def log_confusion_matrix(cm, dataset_name):
-    """Log confusion matrix as an artifact."""
-    plt.figure(figsize=(8, 6))
-    sns.heatmap(cm, annot=True, fmt='d', cmap='Blues')
-    plt.title(f'Confusion Matrix for {dataset_name}')
-    plt.xlabel('Predicted')
-    plt.ylabel('Actual')
-
-    # Save confusion matrix plot as a file and log it to MLflow
-    cm_file_path = f'confusion_matrix_{dataset_name}.png'
-    plt.savefig(cm_file_path)
-    mlflow.log_artifact(cm_file_path)
+def plot_confusion_matrix(y_true, y_pred, path) -> None:
+    cm = confusion_matrix(y_true, y_pred, labels=LABELS)
+    plt.figure(figsize=(7, 5))
+    sns.heatmap(cm, annot=True, fmt="d", cmap="Blues", xticklabels=LABEL_NAMES, yticklabels=LABEL_NAMES)
+    plt.title("Confusion matrix (test set)")
+    plt.xlabel("Predicted")
+    plt.ylabel("Actual")
+    plt.tight_layout()
+    plt.savefig(path)
     plt.close()
 
-def save_model_info(run_id: str, model_path: str, file_path: str) -> None:
-    """Save the model run ID and path to a JSON file."""
-    try:
-        # Create a dictionary with the info you want to save
-        model_info = {
-            'run_id': run_id,
-            'model_path': model_path
-        }
-        # Save the dictionary as a JSON file
-        with open(file_path, 'w') as file:
-            json.dump(model_info, file, indent=4)
-        logger.debug('Model info saved to %s', file_path)
-    except Exception as e:
-        logger.error('Error occurred while saving the model info: %s', e)
-        raise
 
+def main() -> None:
+    params = load_params()
+    mlflow_params = params["mlflow"]
 
-def main():
-    mlflow.set_tracking_uri("http://ec2-13-38-228-22.eu-west-3.compute.amazonaws.com:5000/")
+    tracking_uri = os.getenv("MLFLOW_TRACKING_URI")
+    if tracking_uri:
+        mlflow.set_tracking_uri(tracking_uri)
+    logger.info("MLflow tracking URI: %s", mlflow.get_tracking_uri())
+    mlflow.set_experiment(mlflow_params["experiment_name"])
 
-    mlflow.set_experiment('dvc-pipeline-runs')
-    
+    model = load_pickle(MODEL_PATH)
+    vectorizer = load_pickle(VECTORIZER_PATH)
+    test = pd.read_csv(TEST_PATH).fillna("")
+
+    X_test = vectorizer.transform(test["clean_comment"].values)
+    y_test = test["category"].values
+    y_pred = model.predict(X_test)
+
+    metrics = compute_metrics(y_test, y_pred)
+    logger.info("Accuracy: %.4f | macro F1: %.4f", metrics["accuracy"], metrics["macro_f1"])
+
+    REPORTS_DIR.mkdir(exist_ok=True)
+    METRICS_PATH.write_text(json.dumps(metrics, indent=2), encoding="utf-8")
+    plot_confusion_matrix(y_test, y_pred, CONFUSION_MATRIX_PATH)
+
     with mlflow.start_run() as run:
-        try:
-            # Load parameters from YAML file
-            root_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '../../'))
-            params = load_params(os.path.join(root_dir, 'params.yaml'))
+        mlflow.log_params(params["model_building"])
+        mlflow.log_params({f"data_{k}": v for k, v in params["data_ingestion"].items()})
+        mlflow.log_metrics(metrics)
+        mlflow.log_artifact(str(CONFUSION_MATRIX_PATH))
+        mlflow.log_artifact(str(VECTORIZER_PATH))
 
-            # Log parameters
-            for key, value in params.items():
-                mlflow.log_param(key, value)
-            
-            # Load model and vectorizer
-            model = load_model(os.path.join(root_dir, 'lgbm_model.pkl'))
-            vectorizer = load_vectorizer(os.path.join(root_dir, 'tfidf_vectorizer.pkl'))
+        input_example = pd.DataFrame(X_test[:5].toarray(), columns=vectorizer.get_feature_names_out())
+        signature = infer_signature(input_example, model.predict(X_test[:5]))
+        model_info = mlflow.sklearn.log_model(
+            sk_model=model,
+            name="lgbm_model",
+            signature=signature,
+            input_example=input_example,
+        )
 
-            # Load test data for signature inference
-            test_data = load_data(os.path.join(root_dir, 'data/interim/test_processed.csv'))
+        mlflow.set_tags({"model_type": "LightGBM", "task": "sentiment-analysis", "features": "tfidf-1-3gram"})
 
-            # Prepare test data
-            X_test_tfidf = vectorizer.transform(test_data['clean_comment'].values)
-            y_test = test_data['category'].values
+    EXPERIMENT_INFO_PATH.write_text(
+        json.dumps({"run_id": run.info.run_id, "model_uri": model_info.model_uri}, indent=2),
+        encoding="utf-8",
+    )
+    logger.info("Logged run %s (model %s)", run.info.run_id, model_info.model_uri)
 
-            # Create a DataFrame for signature inference (using first few rows as an example)
-            input_example = pd.DataFrame(X_test_tfidf.toarray()[:5], columns=vectorizer.get_feature_names_out())  # <--- Added for signature
 
-            # Infer the signature
-            signature = infer_signature(input_example, model.predict(X_test_tfidf[:5]))  # <--- Added for signature
-
-            # Log model with signature
-            mlflow.sklearn.log_model(
-                model,
-                "lgbm_model",
-                signature=signature,  # <--- Added for signature
-                input_example=input_example  # <--- Added input example
-            )
-
-            # Save model info
-            
-            model_path = mlflow.get_artifact_uri('lgbm_model')
-            save_model_info(run.info.run_id, model_path, 'experiment_info.json')
-
-            # Log the vectorizer as an artifact
-            mlflow.log_artifact(os.path.join(root_dir, 'tfidf_vectorizer.pkl'))
-
-            # Evaluate model and get metrics
-            report, cm = evaluate_model(model, X_test_tfidf, y_test)
-
-            # Log classification report metrics for the test data
-            for label, metrics in report.items():
-                if isinstance(metrics, dict):
-                    mlflow.log_metrics({
-                        f"test_{label}_precision": metrics['precision'],
-                        f"test_{label}_recall": metrics['recall'],
-                        f"test_{label}_f1-score": metrics['f1-score']
-                    })
-
-            # Log confusion matrix
-            log_confusion_matrix(cm, "Test Data")
-
-            # Add important tags
-            mlflow.set_tag("model_type", "LightGBM")
-            mlflow.set_tag("task", "Sentiment Analysis")
-            mlflow.set_tag("dataset", "YouTube Comments")
-
-        except Exception as e:
-            logger.error(f"Failed to complete model evaluation: {e}")
-            print(f"Error: {e}")
-
-if __name__ == '__main__':
-    main()
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception:
+        logger.exception("Model evaluation failed")
+        sys.exit(1)

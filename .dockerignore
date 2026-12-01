@@ -1,7 +1,10 @@
-notebooks/
-data/
-.dvc/
-yt-chrome-plugin-frontend/
-*.log
-lgbm_model.pkl
-.env
+# Only src/, flask_api/, requirements.txt and the model files are needed in the image.
+*
+!requirements.txt
+!src/
+!flask_api/
+!tfidf_vectorizer.pkl
+!lgbm_model.pkl
+
+**/__pycache__
+**/*.pyc

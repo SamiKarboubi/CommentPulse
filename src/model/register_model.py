@@ -1,78 +1,49 @@
-# register model
+"""Stage 5: register the evaluated model in the MLflow Model Registry.
+
+The new version receives the alias configured in params.yaml (``staging`` by
+default). The API serves ``models:/<name>@<alias>``, so promoting a model is a
+matter of moving the alias, with no image rebuild.
+"""
+
+from __future__ import annotations
 
 import json
-import mlflow
-import logging
 import os
+import sys
 
-# Set up MLflow tracking URI
-mlflow.set_tracking_uri("http://ec2-13-38-228-22.eu-west-3.compute.amazonaws.com:5000/")
+import mlflow
+from mlflow import MlflowClient
+
+from src.utils.common import ROOT_DIR, get_logger, load_params
+
+logger = get_logger("model_registration")
+
+EXPERIMENT_INFO_PATH = ROOT_DIR / "experiment_info.json"
 
 
-# logging configuration
-logger = logging.getLogger('model_registration')
-logger.setLevel('DEBUG')
+def register(model_uri: str, name: str, alias: str) -> str:
+    version = mlflow.register_model(model_uri, name)
+    MlflowClient().set_registered_model_alias(name, alias, version.version)
+    return version.version
 
-console_handler = logging.StreamHandler()
-console_handler.setLevel('DEBUG')
 
-file_handler = logging.FileHandler('model_registration_errors.log')
-file_handler.setLevel('ERROR')
+def main() -> None:
+    tracking_uri = os.getenv("MLFLOW_TRACKING_URI")
+    if tracking_uri:
+        mlflow.set_tracking_uri(tracking_uri)
 
-formatter = logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(message)s')
-console_handler.setFormatter(formatter)
-file_handler.setFormatter(formatter)
+    mlflow_params = load_params()["mlflow"]
+    info = json.loads(EXPERIMENT_INFO_PATH.read_text(encoding="utf-8"))
 
-logger.addHandler(console_handler)
-logger.addHandler(file_handler)
+    name = mlflow_params["registered_model_name"]
+    alias = mlflow_params["alias"]
+    version = register(info["model_uri"], name, alias)
+    logger.info("Registered %s version %s with alias '%s'", name, version, alias)
 
-def load_model_info(file_path: str) -> dict:
-    """Load the model info from a JSON file."""
+
+if __name__ == "__main__":
     try:
-        with open(file_path, 'r') as file:
-            model_info = json.load(file)
-        logger.debug('Model info loaded from %s', file_path)
-        return model_info
-    except FileNotFoundError:
-        logger.error('File not found: %s', file_path)
-        raise
-    except Exception as e:
-        logger.error('Unexpected error occurred while loading the model info: %s', e)
-        raise
-
-def register_model(model_name: str, model_info: dict):
-    """Register the model to the MLflow Model Registry."""
-    try:
-        artifact_path = model_info['model_path'].split('/')[-1]
-        model_uri = f"runs:/{model_info['run_id']}/{artifact_path}"
-        
-        # Register the model
-        model_version = mlflow.register_model(model_uri, model_name)
-        
-        # Transition the model to "Staging" stage
-        client = mlflow.tracking.MlflowClient()
-        client.transition_model_version_stage(
-            name=model_name,
-            version=model_version.version,
-            stage="Staging"
-        )
-        
-        logger.debug(f'Model {model_name} version {model_version.version} registered and transitioned to Staging.')
-    except Exception as e:
-        logger.error('Error during model registration: %s', e)
-        raise
-
-def main():
-    try:
-        model_info_path = 'experiment_info.json'
-        model_info = load_model_info(model_info_path)
-        
-
-        model_name = "youtube_comments_model"
-        register_model(model_name, model_info)
-    except Exception as e:
-        logger.error('Failed to complete the model registration process: %s', e)
-        print(f"Error: {e}")
-
-if __name__ == '__main__':
-    main()
+        main()
+    except Exception:
+        logger.exception("Model registration failed")
+        sys.exit(1)
